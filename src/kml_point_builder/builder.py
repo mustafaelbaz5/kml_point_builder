@@ -6,6 +6,7 @@ import re
 import sqlite3
 import subprocess
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -111,10 +112,12 @@ def _working_crs(source: gpd.GeoDataFrame) -> CRS:
     return CRS.from_user_input(estimated)
 
 
-def _create_output_directory(root: Path, source: Path) -> Path:
+def _create_output_directory(root: Path, source: Path, association_name: str | None = None) -> Path:
     """Create a non-destructive association-named output folder."""
     root.mkdir(parents=True, exist_ok=True)
-    association_name = source.parent.name.strip() or source.stem
+    association_name = (association_name or source.parent.name or source.stem).strip()
+    if not association_name or association_name in {".", ".."} or re.search(r'[<>:"/\\|?*\x00-\x1f]', association_name) or association_name.endswith((".", " ")):
+        raise ValueError("اسم الجمعية غير صالح كاسم ملف في Windows.")
     base_name = f"{association_name}_محول"
     for number in range(1, 10_000):
         folder_name = base_name if number == 1 else f"{base_name}_{number}"
@@ -292,7 +295,10 @@ def _write_kml(parcels: gpd.GeoDataFrame, points: gpd.GeoDataFrame, path: Path) 
 
 
 def build_project(options: BuildOptions) -> BuildResult:
-    output_directory = _create_output_directory(options.output_directory, options.source)
+    notify = options.progress or (lambda message: None)
+    association = (options.association_name or options.source.parent.name or options.source.stem).strip()
+    output_directory = _create_output_directory(options.output_directory, options.source, association)
+    notify("جارٍ قراءة القطع وتجهيز النقاط المرجعية…")
     source, _ = _load_parcels(options.source, options.parcel_id_field)
     projected_crs = _working_crs(source)
     parcels = source.to_crs(projected_crs)
@@ -317,27 +323,42 @@ def build_project(options: BuildOptions) -> BuildResult:
     arcgis_python = Path(r"C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe")
     if not template.is_dir() or not arcgis_python.is_file():
         raise RuntimeError("The GDB.gdb template or ArcGIS Pro Python is missing.")
-    geodatabase = output_directory / "GDB.gdb"
-    result = subprocess.run(
-        [str(arcgis_python), str(Path(__file__).with_name("gdb_export.py")), str(template), str(geodatabase), str(gpkg)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    if result.returncode:
-        raise RuntimeError(f"GeoDatabase export failed: {result.stderr or result.stdout}")
     _create_attachment_table(gpkg)
-    kml = output_directory / f"{options.output_stem}.kml"
-    _write_kml(parcels, points, kml)
+    geodatabase = output_directory / f"{association}.gdb"
+    geodatabase_zip = output_directory / f"{association}.gdb.zip"
+    kml = output_directory / f"{association}_القطع_والنقاط.kml"
     attachments_directory = output_directory / "DCIM"
     attachments_directory.mkdir(exist_ok=True)
-    qgis_project = None
-    if options.create_qfield_project:
-        qgis_project = output_directory / QFIELD_PROJECT_NAME
-        _write_qfield_project(qgis_project, gpkg.name)
+    qgis_project = output_directory / QFIELD_PROJECT_NAME if options.create_qfield_project else None
+
+    def export_gdb() -> None:
+        result = subprocess.run(
+            [str(arcgis_python), str(Path(__file__).with_name("gdb_export.py")), str(template), str(geodatabase), str(gpkg)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode:
+            raise RuntimeError(f"GeoDatabase export failed: {result.stderr or result.stdout}")
+        with zipfile.ZipFile(geodatabase_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            for file in geodatabase.rglob("*"):
+                if file.is_file() and not file.name.lower().endswith(".lock"):
+                    archive.write(file, file.relative_to(output_directory))
+        with zipfile.ZipFile(geodatabase_zip) as archive:
+            if archive.testzip() is not None:
+                raise RuntimeError("GeoDatabase ZIP verification failed.")
+
+    notify("جارٍ إنشاء GeoDatabase وضغطها وتجهيز ملفات الخريطة…")
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        gdb_task = executor.submit(export_gdb)
+        _write_kml(parcels, points, kml)
+        if qgis_project:
+            _write_qfield_project(qgis_project, gpkg.name)
+        gdb_task.result()
 
     return BuildResult(
         output_directory=output_directory,
         geopackage=gpkg,
         geodatabase=geodatabase,
+        geodatabase_zip=geodatabase_zip,
         kml=kml,
         qgis_project=qgis_project,
         attachments_directory=attachments_directory,

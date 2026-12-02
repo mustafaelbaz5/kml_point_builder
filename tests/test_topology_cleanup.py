@@ -20,6 +20,11 @@ def test_build_creates_qfield_photo_relation_using_kml_name_id(tmp_path):
     result = build_project(BuildOptions(source_path, tmp_path, "reference"))
 
     assert result.geopackage.exists()
+    assert result.geodatabase.is_dir()
+    assert result.geodatabase_zip.exists()
+    with zipfile.ZipFile(result.geodatabase_zip) as archive:
+        assert archive.testzip() is None
+        assert any(name.startswith(result.geodatabase.name + "/") for name in archive.namelist())
     assert result.output_directory.name.endswith("_محول")
     assert result.geopackage.parent == result.output_directory
     assert result.kml.exists()

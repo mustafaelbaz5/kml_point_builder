@@ -7,6 +7,13 @@ layers without requiring ArcGIS to run the tool.
 
 Every run creates a portable QField package:
 
+Enter the association name in the interface. The output folder includes
+`اسم_الجمعية.gdb`, its portable `اسم_الجمعية.gdb.zip` archive, and
+`اسم_الجمعية_القطع_والنقاط.kml`. The QField data and project keep their
+stable names (`qfield_data.gpkg` and `qfield_project.qgz`) to preserve links.
+Extract the ZIP before opening the geodatabase in ArcGIS Pro. The original GDB
+template is retained. ArcGIS Pro Python is required for GDB export.
+
 The selected output location is treated as a parent folder. The tool creates a
 new subfolder named `اسم_الجمعية_محول`, using the input KML/KMZ parent folder as
 the association name. It never overwrites an existing package; a later run uses
