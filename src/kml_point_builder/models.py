@@ -17,6 +17,7 @@ class BuildOptions:
 class BuildResult:
     output_directory: Path
     geopackage: Path
+    geodatabase: Path
     kml: Path
     qgis_project: Path | None
     attachments_directory: Path

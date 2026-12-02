@@ -313,6 +313,17 @@ def build_project(options: BuildOptions) -> BuildResult:
         gpkg.unlink()
     _write_layer(parcels, gpkg, GPKG_LAYERS["parcels"])
     _write_layer(points, gpkg, GPKG_LAYERS["points"])
+    template = Path(__file__).resolve().parents[2] / "GDB.gdb"
+    arcgis_python = Path(r"C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe")
+    if not template.is_dir() or not arcgis_python.is_file():
+        raise RuntimeError("The GDB.gdb template or ArcGIS Pro Python is missing.")
+    geodatabase = output_directory / "GDB.gdb"
+    result = subprocess.run(
+        [str(arcgis_python), str(Path(__file__).with_name("gdb_export.py")), str(template), str(geodatabase), str(gpkg)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if result.returncode:
+        raise RuntimeError(f"GeoDatabase export failed: {result.stderr or result.stdout}")
     _create_attachment_table(gpkg)
     kml = output_directory / f"{options.output_stem}.kml"
     _write_kml(parcels, points, kml)
@@ -326,6 +337,7 @@ def build_project(options: BuildOptions) -> BuildResult:
     return BuildResult(
         output_directory=output_directory,
         geopackage=gpkg,
+        geodatabase=geodatabase,
         kml=kml,
         qgis_project=qgis_project,
         attachments_directory=attachments_directory,

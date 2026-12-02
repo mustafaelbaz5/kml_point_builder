@@ -90,6 +90,7 @@ class Application(ttk.Frame):
                 f"تم إنشاء {result.parcel_count} قطعة و{result.point_count} نقطة.\n"
                 f"مجلد النتائج: {result.output_directory}\n"
                 f"GeoPackage: {result.geopackage}\n"
+                f"GeoDatabase: {result.geodatabase}\n"
                 f"KML: {result.kml}\n"
                 f"مشروع QField: {result.qgis_project}\n"
                 f"مجلد الصور: {result.attachments_directory}"
